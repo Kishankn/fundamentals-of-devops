@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ZeroDowntime — {{ marker }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="theme-{{ color }}">
+  <main class="card">
+    <span class="badge">{{ color | upper }} ENVIRONMENT</span>
+    <h1 class="marker">{{ marker }}</h1>
+    <p class="subtitle">
+      Automated Blue-Green Deployment Demo behind Nginx
+    </p>
+
+    <dl class="details">
+      <div>
+        <dt>Active Color</dt>
+        <dd>{{ color | upper }}</dd>
+      </div>
+      <div>
+        <dt>Version</dt>
+        <dd>{{ version }}</dd>
+      </div>
+      <div>
+        <dt>Health Status</dt>
+        <dd>{{ "Healthy (200 OK)" if healthy else "Unhealthy (503)" }}</dd>
+      </div>
+      <div>
+        <dt>Container Hostname</dt>
+        <dd><code>{{ hostname }}</code></dd>
+      </div>
+    </dl>
+
+    <p class="links">
+      <a href="/health">Inspect <code>/health</code> JSON</a>
+    </p>
+  </main>
+</body>
+</html>

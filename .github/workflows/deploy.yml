@@ -1,0 +1,85 @@
+name: ZeroDowntime CI/CD
+
+on:
+  push:
+
+jobs:
+  test:
+    name: Run Pytest Suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements.txt
+
+      - name: Run unit tests
+        run: pytest -v
+
+  deploy:
+    name: Build, Health-Check, Switch or Rollback
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Make scripts executable
+        run: chmod +x scripts/*.sh
+
+      - name: Build Docker image
+        run: docker build -t "zerodowntime-app:${GITHUB_SHA::7}" .
+
+      # On a persistent server (or self-hosted WSL 2 runner), the baseline stack
+      # would already be running. On GitHub-hosted ubuntu-latest, start Blue
+      # (Version 1) as the live environment before deploying to Green.
+      - name: Start baseline Blue-Green stack (Blue active)
+        run: docker compose up -d --build
+
+      - name: Deploy to inactive color with health-check gating
+        id: deploy_inactive
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          ./scripts/deploy.sh "Version 2-${SHORT_SHA}"
+
+      - name: Verify live Nginx entry point
+        run: |
+          curl -sf http://localhost:8080/health
+          echo ""
+          curl -sf http://localhost:8080/ | grep -E "BLUE|GREEN"
+
+      - name: Roll back to previous color if deployment or verification failed
+        if: failure()
+        run: |
+          ./scripts/rollback.sh "GitHub Actions deploy failed for ${GITHUB_SHA::7}" || true
+          ./scripts/log_event.sh "rollback" "Version 2-${GITHUB_SHA::7}" "FAIL" "CI_ROLLBACK" "RESTORED_PREVIOUS" "Triggered by failed GitHub Actions step"
+
+      - name: Record deployment log in job summary
+        if: always()
+        run: |
+          echo "### Deployment Log" >> "$GITHUB_STEP_SUMMARY"
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          if [ -f logs/deployments.log ]; then
+            cat logs/deployments.log >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No deployment log entries recorded." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload deployment log artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deployment-logs
+          path: logs/deployments.log
+          if-no-files-found: warn
+
+      - name: Clean up containers on ephemeral runner
+        if: always()
+        run: docker compose down
